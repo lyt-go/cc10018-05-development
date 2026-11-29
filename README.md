@@ -75,3 +75,37 @@ npm run dev
 - 每个模块仍保留独立`backend/app/services/<模块>.py`，用于承载各模块业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 赤潮解除核验
+
+赤潮处置不能仅凭一次观测解除，`backend/app/services/relief.py` 承载解除核验工作流，
+路由见 `backend/app/routers/relief.py`（前缀 `/api/red-tide-relief`），前端工作台为
+`frontend/src/views/ReliefView.vue`（导航「赤潮解除核验」）。
+
+业务规则：
+
+- 解除须凭**同一海域、两个不同日期**的低藻密度合格观测（限值见 `LOW_DENSITY_LIMIT`）；
+  同一观测日期重复提交只计一次，缺一个日期则受理被拦截、赤潮继续保留处置。
+- 值班员提交「解除核验」时同步登记复采安排，自动关联为调查航次里可领取的复采项
+  （航次编号 `RT-RELIEF-<赤潮id>`）。
+- 已确认出航的复采与安全任务，不会因未受理的解除动作被撤掉；受理后只在复采项上
+  补写安排处置结果，安全任务原样保留。
+- 受理/不予受理都生成不可变处理回执并固化当时的观测依据；事后补录或迟到更正只
+  追加观测记录，旧回执不被回改。每个赤潮记录同一时点只有一个生效回执（指针字段
+  `生效回执编号`），历史回执全部留痕。
+- 赤潮记录的「确认消散」动作增加闸门：没有生效的受理解除回执时拒绝直接消散。
+- 航次确认页 `GET /api/red-tide-relief/voyages/{航次id}/confirmation` 供调查员核对
+  每个复采项「继续进行/终止复采」、材料是否可办理解除，以及已生效的处理回执。
+
+主要接口：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/red-tide-relief/cases/{rt_id}` | 赤潮解除案卷（观测、请求、回执、复采安排） |
+| POST | `/api/red-tide-relief/cases/{rt_id}/observations` | 录入复采观测（同海域、日期、藻密度） |
+| POST | `/api/red-tide-relief/cases/{rt_id}/observations/{obs_id}/correction` | 迟到报告更正（追加记录，不改旧回执） |
+| POST | `/api/red-tide-relief/cases/{rt_id}/requests` | 值班员提交复采安排/解除核验请求 |
+| POST | `/api/red-tide-relief/requests/{请求编号}/review` | 受理/不予受理，生成处理回执 |
+| GET | `/api/red-tide-relief/voyages/{voyage_id}/confirmation` | 航次确认页任务详情 |
+
+对应测试：`backend/tests/test_relief.py`。
